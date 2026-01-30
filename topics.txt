@@ -1,0 +1,213 @@
+Overview
+
+MyPath uses 20+ AWS services across compute, storage, networking, security, AI, and monitoring. This list covers all services referenced in the codebase.Core Infrastructure Services1. Amazon VPC (Virtual Private Cloud)
+Purpose: Network isolation and security
+Configuration:
+CIDR: 10.0.0.0/16 (UAT), 10.1.0.0/16 (Prod)
+Subnets: Public, Private (with NAT), Isolated
+NAT Gateways: 1 (UAT), 2 (Prod)
+Location: infrastructure/cdk/lib/stacks/foundation-stack.ts
+2. Amazon EC2 (Elastic Compute Cloud)
+Purpose: NAT Gateways, VPC endpoints
+Usage: NAT Gateways for outbound internet access
+Location: infrastructure/cdk/lib/stacks/foundation-stack.ts
+3. AWS KMS (Key Management Service)
+Purpose: Encryption key management
+Features:
+Key rotation enabled
+Used for RDS encryption, CloudWatch Logs encryption, EFS encryption
+Alias: alias/mypath-{environment}
+Location: infrastructure/cdk/lib/stacks/foundation-stack.ts, packages/api/src/services/encryption_service.py
+4. VPC Endpoints
+Purpose: Private connectivity to AWS services
+Endpoints:
+S3 Gateway Endpoint (free)
+ECR Interface Endpoint
+ECR Docker Interface Endpoint
+CloudWatch Logs Interface Endpoint
+Secrets Manager Interface Endpoint
+Location: infrastructure/cdk/lib/stacks/foundation-stack.ts
+5. VPC Flow Logs
+Purpose: Network traffic logging for compliance
+Configuration:
+Log Group: /aws/vpc/mypath-{environment}/flowlogs
+Retention: 1 year
+Traffic Type: ALL
+Location: infrastructure/cdk/lib/stacks/foundation-stack.ts
+Compute & Container Services6. Amazon ECS (Elastic Container Service)
+Purpose: Container orchestration
+Configuration:
+Cluster: mypath-{environment}
+Container Insights: Enabled
+Services: API, Web, Redis (all on Fargate)
+Location: infrastructure/cdk/lib/stacks/database-stack.ts, infrastructure/cdk/lib/stacks/compute-stack.ts
+7. Amazon ECS Fargate
+Purpose: Serverless container hosting
+Services:
+API Service: 0.5-1 vCPU, 1-2GB RAM, 1-8 tasks
+Web Service: 0.25-0.5 vCPU, 512MB-1GB RAM, 1-2 tasks
+Redis Service: 0.25-0.5 vCPU, 512MB-1GB RAM, 1 task
+Auto-scaling: CPU-based (API service)
+Location: infrastructure/cdk/lib/stacks/compute-stack.ts, infrastructure/cdk/lib/stacks/database-stack.ts
+8. Amazon ECR (Elastic Container Registry)
+Purpose: Docker image storage
+Repositories:
+mypath-{environment}/api
+mypath-{environment}/web
+Features: Image scanning on push
+Location: infrastructure/cdk/lib/stacks/compute-stack.ts, infrastructure/cdk/lib/stacks/build-stack.ts
+9. Application Load Balancer (ALB)
+Purpose: Load balancing for API and Web services
+Configuration:
+Public load balancers
+Health checks: /health (API), / (Web)
+Circuit breaker: Enabled
+Location: infrastructure/cdk/lib/stacks/compute-stack.ts
+Database & Storage Services10. Amazon RDS (Relational Database Service)
+Purpose: PostgreSQL database
+Configuration:
+Engine: PostgreSQL 16.6
+Instance: db.t3.micro (free tier compatible)
+Storage: 20GB (auto-scales to 100GB)
+Multi-AZ: Enabled (Production only)
+Encryption: KMS encryption at rest
+Extensions: pgvector, pg_trgm, uuid-ossp, pg_cron (optional)
+Location: infrastructure/cdk/lib/stacks/database-stack.ts
+11. Amazon EFS (Elastic File System)
+Purpose: Persistent storage for Redis data
+Configuration:
+Encryption: KMS encryption
+Performance Mode: General Purpose
+Throughput Mode: Bursting
+Lifecycle Policy: After 30 days
+Location: infrastructure/cdk/lib/stacks/database-stack.ts
+12. Amazon S3 (Simple Storage Service)
+Purpose: Document storage
+Usage:
+Manual consent forms
+Medical certificates
+PDF documents
+Features:
+AES-256 server-side encryption
+Presigned URLs for secure downloads
+Lifecycle policies
+Buckets:
+mypath-documents (application documents)
+mypath-{environment}-web-build-source (CodeBuild source)
+Location: packages/api/src/services/s3_service.py, packages/api/src/platform/documents/storage.py, infrastructure/cdk/lib/stacks/build-stack.ts
+Authentication & Security Services13. Amazon Cognito
+Purpose: User authentication and authorization
+Features:
+User Pool with email sign-in
+MFA support
+OAuth 2.0 flows (authorization code grant)
+JWT token generation
+Location: infrastructure/cdk/lib/stacks/cognito-stack.ts, packages/api/src/middleware/auth.py
+14. AWS Secrets Manager
+Purpose: Secure credential storage
+Secrets:
+mypath/{environment}/database (auto-generated)
+mypath/{environment}/anthropic (API key)
+Usage: Database credentials, API keys, third-party tokens
+Location: infrastructure/cdk/lib/stacks/database-stack.ts, packages/api/src/utils/secrets_manager.py
+15. AWS IAM (Identity and Access Management)
+Purpose: Access control and permissions
+Roles:
+ECS Task Roles (API, Web, Redis)
+CodeBuild Role
+Service roles for CloudWatch Logs, ECS
+Permissions:
+Bedrock: InvokeModel, InvokeModelWithResponseStream
+SES: SendEmail, SendRawEmail
+Secrets Manager: Read access
+S3: Read/Write access
+KMS: Encrypt/Decrypt
+Location: infrastructure/cdk/lib/stacks/compute-stack.ts, infrastructure/cdk/lib/stacks/build-stack.ts
+AI & Machine Learning Services16. Amazon Bedrock
+Purpose: AI/ML model access
+Models Used:
+anthropic.claude-3-5-sonnet-20241022-v2:0 (LLM)
+anthropic.claude-3-haiku-20241022-v1:0 (LLM fallback)
+amazon.titan-embed-text-v2:0 (Vector embeddings)
+Features:
+InvokeModel for chat/completion
+InvokeModelWithResponseStream for streaming
+Location: infrastructure/cdk/lib/stacks/compute-stack.ts, packages/api/src/services/llm_gateway.py, packages/mtxai-platform/mtxai/llm/gateway.py
+Messaging & Communication Services17. Amazon SES (Simple Email Service)
+Purpose: Email delivery
+Usage:
+Verification emails
+Notification emails
+Alert emails
+HTML email templates
+Configuration:
+Region: us-east-1 (default)
+From Email: noreply@mtxai.com (configurable)
+Location: packages/api/src/services/email_service.py, packages/mtxai-platform/mtxai/infrastructure/ses.py
+Monitoring & Observability Services18. Amazon CloudWatch Logs
+Purpose: Centralized logging
+Log Groups:
+/aws/mypath/application (30 days retention)
+/aws/ecs/mypath-{environment}/api (1 month)
+/aws/ecs/mypath-{environment}/web (1 month)
+/aws/ecs/mypath-{environment}/redis (1 week)
+/aws/vpc/mypath-{environment}/flowlogs (1 year)
+/aws/codebuild/mypath-{environment}-api-build (1 month)
+/aws/codebuild/mypath-{environment}-web-build (1 month)
+Features:
+KMS encryption
+Log retention policies
+Log Insights queries
+Location: infrastructure/cdk/lib/stacks/foundation-stack.ts, infrastructure/cdk/lib/stacks/compute-stack.ts, scripts/monitoring/README.md
+19. Amazon CloudWatch Metrics & Alarms
+Purpose: Performance monitoring and alerting
+Alarms:
+MyPath-Aurora-CPU-High (CPU > 80%)
+MyPath-Aurora-ACU-High (ACU > 12)
+MyPath-AppSync-4xxErrors (> 50 errors)
+MyPath-AppSync-5xxErrors (> 5 errors)
+MyPath-Lambda-Errors (> 10 errors)
+MyPath-S3-Legacy-BucketSize (> 100GB)
+Metrics: CPU, memory, request count, error rates, latency
+Location: scripts/monitoring/create-cloudwatch-alarms.sh, scripts/monitoring/mypath-dashboard.json
+20. Amazon CloudWatch Dashboard
+Purpose: Visual monitoring dashboard
+Dashboard: MyPath-CRM-Dashboard
+Widgets:
+Aurora Serverless v2 metrics
+AppSync API metrics
+Lambda function metrics
+S3 bucket metrics
+Application error logs
+Location: scripts/monitoring/mypath-dashboard.json
+Service Discovery & Networking21. AWS Cloud Map (Service Discovery)
+Purpose: Service-to-service discovery
+Configuration:
+Namespace: mypath-{environment}.local
+Type: Private DNS namespace
+Usage: Redis service discovery (redis.mypath-{environment}.local)
+Location: infrastructure/cdk/lib/stacks/database-stack.ts
+CI/CD & Build Services22. AWS CodeBuild (Optional)
+Purpose: Docker image builds on AWS
+Projects:
+mypath-{environment}-api-build
+mypath-{environment}-web-build
+Features:
+Platform: linux/amd64 (required for ECS Fargate)
+Build-time environment variables (NEXT_PUBLIC_)
+Source: S3 bucket upload
+Location: infrastructure/cdk/lib/stacks/build-stack.ts
+Services Referenced (Not Yet Implemented in CDK)23. Amazon EventBridge (Scheduler)
+Purpose: Scheduled jobs and cron tasks
+Referenced In:
+packages/api/src/services/consent_lifecycle.py (daily consent expiration)
+packages/api/src/services/recertification_reminder_service.py (hourly reminders)
+packages/api/src/services/scheduled_jobs/work_exemption_job.py (daily recalculation)
+Status: Referenced in code/docs, not yet configured in CDK
+Location: Code comments and service files
+24. AWS Lambda (Serverless Functions)
+Purpose: Scheduled job execution
+Referenced In:
+packages/api/src/services/scheduled_jobs/work_exemption_job.py (Lambda handler)
+Status: Referenced in code, not yet deployed via CDK
+Location: Service code files
